@@ -83,7 +83,7 @@
       </div>
       <aside class="controls">
         <p class="control-head">التعبير الظاهر</p>
-        <div class="expression-readout" aria-live="polite"><span class="emoji" id="expressionEmoji">😐</span><span><small>تقدير تلقائي من ملامح الوجه</small><strong id="expressionLabel">بانتظار تشغيل الكاميرا</strong></span></div>
+        <div class="expression-readout" aria-live="polite"><span class="emoji" id="expressionEmoji">😐</span><span><small>تقدير AI للتعبير الظاهر</small><strong id="expressionLabel">بانتظار تشغيل الكاميرا</strong></span></div>
         <div class="divider"></div>
         <div class="toggle-row"><span>إظهار الرسمة</span><button class="switch" id="overlayToggle" type="button" role="switch" aria-checked="true" aria-label="إظهار الرسمة"></button></div>
         <div class="divider"></div>
@@ -106,7 +106,8 @@
     const expressionLabel = document.querySelector('#expressionLabel');
     const expressionEmoji = document.querySelector('#expressionEmoji');
     let stream = null;
-    let landmarker = null;
+    let human = null;
+    let humanLoadPromise = null;
     let raf = 0;
     let mode = 'neutral';
     let pendingMode = 'neutral';
@@ -120,10 +121,53 @@
       surprised: { label: 'مندهش', emoji: '😮', stamp: 'WOW' },
       focused: { label: 'مركّز', emoji: '🤨', stamp: 'FOCUSED' },
       angry: { label: 'عصبي', emoji: '😠', stamp: 'ANGRY' },
-      sad: { label: 'حزين', emoji: '😢', stamp: 'SAD' }
+      sad: { label: 'حزين', emoji: '😢', stamp: 'SAD' },
+      fear: { label: 'خائف', emoji: '😨', stamp: 'FEAR' },
+      disgust: { label: 'مشمئز', emoji: '🤢', stamp: 'YUCK' }
     };
 
     function setStatus(text) { statusText.textContent = text; }
+
+    async function loadEmotionAI() {
+      if (human) return human;
+      if (!humanLoadPromise) {
+        const attempt = (async () => {
+          if (!window.Human?.Human) {
+            await new Promise((resolve, reject) => {
+              const script = document.createElement('script');
+              script.src = 'https://cdn.jsdelivr.net/npm/@vladmandic/human@3.4.1/dist/human.js';
+              script.onload = resolve;
+              script.onerror = () => reject(new Error('AI library failed to load'));
+              document.head.appendChild(script);
+            });
+          }
+          const config = {
+            backend: 'webgl',
+            modelBasePath: 'https://vladmandic.github.io/human-models/models/',
+            filter: { enabled: false },
+            face: {
+              enabled: true,
+              detector: { rotation: false, maxDetected: 1, minConfidence: .35 },
+              mesh: { enabled: true },
+              attention: { enabled: false }, iris: { enabled: false }, description: { enabled: false },
+              emotion: { enabled: true, minConfidence: .1, skipFrames: 0, skipTime: 0 },
+              antispoof: { enabled: false }, liveness: { enabled: false }
+            },
+            body: { enabled: false }, hand: { enabled: false }, object: { enabled: false },
+            segmentation: { enabled: false }, gesture: { enabled: false }
+          };
+          human = new window.Human.Human(config);
+          await human.load();
+          return human;
+        })();
+        humanLoadPromise = attempt.catch(error => {
+          human = null;
+          humanLoadPromise = null;
+          throw error;
+        });
+      }
+      return humanLoadPromise;
+    }
 
     function setExpression(nextMode) {
       if (nextMode === mode) { pendingMode = nextMode; pendingFrames = 0; return; }
@@ -136,43 +180,8 @@
       expressionEmoji.textContent = expression.emoji;
     }
 
-    function classifyExpression(categories = []) {
-      const scores = new Map(categories.map(item => [item.categoryName, item.score]));
-      const get = name => scores.get(name) ?? 0;
-      const both = name => (get(`${name}Left`) + get(`${name}Right`)) / 2;
-      const smile = both('mouthSmile');
-      const frown = both('mouthFrown');
-      const browDown = both('browDown');
-      const eyeSquint = both('eyeSquint');
-      const eyeWide = both('eyeWide');
-      const eyeLookDown = both('eyeLookDown');
-      const jawOpen = get('jawOpen');
-      const mouthPress = both('mouthPress');
-      const browInnerUp = get('browInnerUp');
-      const noseSneer = both('noseSneer');
-
-      if (jawOpen > .42 || (eyeWide > .48 && jawOpen > .2)) return 'surprised';
-      if (browDown > .43 && (eyeSquint > .24 || mouthPress > .3 || noseSneer > .16)) return 'angry';
-      if (browDown > .62 && frown > .2) return 'angry';
-      if (frown > .28 && (browInnerUp > .18 || eyeLookDown > .22)) return 'sad';
-      if (frown > .4 && browDown < .38) return 'sad';
-      if (smile > .38) return 'chill';
-      if (browDown > .34 || eyeSquint > .4 || mouthPress > .42) return 'focused';
-      return 'neutral';
-    }
-
-    function faceBox(landmarks) {
-      const xs = landmarks.map(point => point.x * canvas.width);
-      const ys = landmarks.map(point => point.y * canvas.height);
-      const minX = Math.min(...xs), maxX = Math.max(...xs);
-      const minY = Math.min(...ys), maxY = Math.max(...ys);
-      const padX = (maxX - minX) * .10, padY = (maxY - minY) * .13;
-      const x = Math.max(0, minX - padX), y = Math.max(0, minY - padY);
-      return { originX: x, originY: y, width: Math.min(canvas.width - x, maxX - minX + padX * 2), height: Math.min(canvas.height - y, maxY - minY + padY * 2) };
-    }
-
     function drawFace(box) {
-      const x = box.originX, y = box.originY, w = box.width, h = box.height;
+      const [x, y, w, h] = box;
       ctx.save();
       ctx.strokeStyle = '#9dff72';
       ctx.lineWidth = Math.max(2, w * .009);
@@ -189,7 +198,7 @@
       const eyeY = y + h * .4;
       for (const eyeX of [x + w * .32, x + w * .68]) {
         ctx.fillStyle = '#18221a';
-        if (mode === 'focused') {
+        if (mode === 'focused' || mode === 'disgust') {
           ctx.lineWidth = Math.max(3, w * .018);
           ctx.strokeStyle = '#18221a';
           ctx.beginPath(); ctx.moveTo(eyeX - w * .055, eyeY); ctx.lineTo(eyeX + w * .055, eyeY); ctx.stroke();
@@ -217,6 +226,10 @@
         ctx.beginPath(); ctx.arc(mouthX, mouthY + h * .06, w * .07, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
       } else if (mode === 'sad') {
         ctx.beginPath(); ctx.arc(mouthX, mouthY + h * .05, w * .065, Math.PI * 1.13, Math.PI * 1.87); ctx.stroke();
+      } else if (mode === 'fear') {
+        ctx.beginPath(); ctx.ellipse(mouthX, mouthY, w * .055, h * .055, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (mode === 'disgust') {
+        ctx.beginPath(); ctx.moveTo(mouthX - w * .06, mouthY); ctx.quadraticCurveTo(mouthX, mouthY + h * .025, mouthX + w * .06, mouthY - h * .01); ctx.stroke();
       } else if (mode === 'neutral') {
         ctx.beginPath(); ctx.moveTo(mouthX - w * .05, mouthY); ctx.lineTo(mouthX + w * .05, mouthY); ctx.stroke();
       } else {
@@ -234,32 +247,36 @@
       ctx.restore();
     }
 
-    function renderFrame(now) {
+    async function renderFrame(now) {
       if (!stream) return;
       if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
           canvas.width = video.videoWidth; canvas.height = video.videoHeight;
         }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        if (landmarker && now - lastDetection > 65) {
+        if (human && now - lastDetection > 240) {
           lastDetection = now;
           try {
-            const result = landmarker.detectForVideo(video, now);
-            const landmarks = result.faceLandmarks?.[0];
-            if (landmarks) {
-              setExpression(classifyExpression(result.faceBlendshapes?.[0]?.categories ?? []));
-              if (showOverlay) drawFace(faceBox(landmarks));
-              setStatus(`التعبير الظاهر تقريباً: ${expressions[mode].label}.`);
+            const result = await human.detect(video);
+            if (!stream) return;
+            const face = result.face?.[0];
+            if (face) {
+              const strongest = [...(face.emotion ?? [])].sort((a, b) => b.score - a.score)[0];
+              const modes = { happy: 'chill', surprise: 'surprised', angry: 'angry', sad: 'sad', fear: 'fear', disgust: 'disgust', neutral: 'neutral' };
+              const nextMode = modes[strongest?.emotion] ?? 'neutral';
+              setExpression(nextMode);
+              if (showOverlay) drawFace(face.box);
+              setStatus(`تقدير AI: ${expressions[mode].label} · ${Math.round((strongest?.score ?? 0) * 100)}٪`);
             } else {
               setExpression('neutral');
-              setStatus('وجّه وجهك للكاميرا حتى يقدر يقرأ ملامحك.');
+              setStatus('وجّه وجهك للكاميرا حتى يقدر نموذج AI يقرأ تعبيرك.');
             }
           } catch (error) {
             setStatus('تعذر تحليل الصورة. جرّب تحديث الصفحة أو متصفحاً أحدث.');
           }
         }
       }
-      raf = requestAnimationFrame(renderFrame);
+      if (stream) raf = requestAnimationFrame(renderFrame);
     }
 
     async function startCamera() {
@@ -274,16 +291,12 @@
         startButton.textContent = 'إيقاف الكاميرا';
         startButton.classList.add('stop');
         startButton.disabled = false;
-        setStatus('الكاميرا اشتغلت. جاري تجهيز تقدير تعبير الوجه…');
-        const { FaceLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs');
-        landmarker = await FaceLandmarker.createFromOptions({
-          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'GPU' },
-          runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true,
-          minFaceDetectionConfidence: .5, minFacePresenceConfidence: .5, minTrackingConfidence: .5
-        });
+        setStatus('الكاميرا اشتغلت. جاري تحميل نموذج AI…');
+        await loadEmotionAI();
+        if (!stream) return;
         expressionLabel.textContent = expressions.neutral.label;
         expressionEmoji.textContent = expressions.neutral.emoji;
-        setStatus('التقدير يعمل. خلّي وجهك واضحاً وبإضاءة جيدة.');
+        setStatus('نموذج AI جاهز. خلّي وجهك واضحاً وبإضاءة جيدة.');
         raf = requestAnimationFrame(renderFrame);
       } catch (error) {
         stopCamera();
@@ -296,7 +309,7 @@
     function stopCamera() {
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach(track => track.stop());
-      stream = null; landmarker?.close(); landmarker = null;
+      stream = null;
       video.srcObject = null;
       cameraBox.classList.remove('active');
       placeholder.hidden = false;
