@@ -41,7 +41,7 @@
     .camera.active ~ .live-pill { display:flex; }
     .controls { padding:22px; display:flex; flex-direction:column; }
     .control-head { font-size:14px; font-weight:700; margin:0 0 14px; }
-    .choices { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .choices { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
     button { font:inherit; cursor:pointer; }
     .choice { color:#c6d1c8; background:#151d17; border:1px solid #2a382e; border-radius:12px; padding:12px 6px; font-size:12px; transition:.18s ease; }
     .choice:hover { border-color:#5c795f; }
@@ -83,6 +83,7 @@
           <button class="choice selected" data-mode="chill" type="button"><span class="emoji">😎</span>رايق</button>
           <button class="choice" data-mode="surprised" type="button"><span class="emoji">😮</span>مصدوم</button>
           <button class="choice" data-mode="focused" type="button"><span class="emoji">🤨</span>مركّز</button>
+          <button class="choice" data-mode="angry" type="button"><span class="emoji">😠</span>عصبي</button>
         </div>
         <div class="divider"></div>
         <div class="toggle-row"><span>إظهار الرسمة</span><button class="switch" id="overlayToggle" type="button" role="switch" aria-checked="true" aria-label="إظهار الرسمة"></button></div>
@@ -139,7 +140,15 @@
           ctx.strokeStyle = '#18221a';
           ctx.beginPath(); ctx.moveTo(eyeX - w * .055, eyeY); ctx.lineTo(eyeX + w * .055, eyeY); ctx.stroke();
         } else {
-          ctx.beginPath(); ctx.arc(eyeX, eyeY, Math.max(3, w * (mode === 'surprised' ? .033 : .025)), 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(eyeX, eyeY, Math.max(3, w * (mode === 'surprised' ? .033 : mode === 'angry' ? .021 : .025)), 0, Math.PI * 2); ctx.fill();
+          if (mode === 'angry') {
+            const inward = eyeX < x + w / 2 ? 1 : -1;
+            ctx.strokeStyle = '#18221a'; ctx.lineWidth = Math.max(3, w * .02);
+            ctx.beginPath();
+            ctx.moveTo(eyeX - inward * w * .055, eyeY - h * .075);
+            ctx.lineTo(eyeX + inward * w * .055, eyeY - h * .018);
+            ctx.stroke();
+          }
         }
       }
       const mouthX = x + w * .5, mouthY = y + h * .69;
@@ -148,10 +157,12 @@
         ctx.beginPath(); ctx.ellipse(mouthX, mouthY, w * .06, h * .075, 0, 0, Math.PI * 2); ctx.stroke();
       } else if (mode === 'focused') {
         ctx.beginPath(); ctx.moveTo(mouthX - w * .06, mouthY); ctx.lineTo(mouthX + w * .06, mouthY); ctx.stroke();
+      } else if (mode === 'angry') {
+        ctx.beginPath(); ctx.arc(mouthX, mouthY + h * .06, w * .07, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
       } else {
         ctx.beginPath(); ctx.arc(mouthX, mouthY - h * .015, w * .065, .1, Math.PI - .1); ctx.stroke();
       }
-      const label = mode === 'chill' ? 'RAIQ' : mode === 'surprised' ? 'WOW' : 'FOCUSED';
+      const label = mode === 'chill' ? 'RAIQ' : mode === 'surprised' ? 'WOW' : mode === 'angry' ? 'ANGRY' : 'FOCUSED';
       const fontSize = Math.max(13, Math.min(24, w * .075));
       ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
       const labelW = ctx.measureText(label).width;
