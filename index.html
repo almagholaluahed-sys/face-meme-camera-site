@@ -41,6 +41,10 @@
     .camera.active ~ .live-pill { display:flex; }
     .controls { padding:22px; display:flex; flex-direction:column; }
     .control-head { font-size:14px; font-weight:700; margin:0 0 14px; }
+    .expression-readout { display:flex; align-items:center; gap:12px; min-height:86px; padding:14px; border:1px solid #2a382e; border-radius:13px; background:#151d17; }
+    .expression-readout .emoji { font-size:29px; line-height:1; }
+    .expression-readout small { display:block; color:var(--muted); font-size:11px; margin-bottom:5px; }
+    .expression-readout strong { color:#d9ffcc; font-size:17px; }
     .choices { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
     button { font:inherit; cursor:pointer; }
     .choice { color:#c6d1c8; background:#151d17; border:1px solid #2a382e; border-radius:12px; padding:12px 6px; font-size:12px; transition:.18s ease; }
@@ -78,13 +82,8 @@
         <div class="live-pill"><span class="dot"></span> مباشر</div>
       </div>
       <aside class="controls">
-        <p class="control-head">اختار التعبير</p>
-        <div class="choices" role="group" aria-label="التعبير">
-          <button class="choice selected" data-mode="chill" type="button"><span class="emoji">😎</span>رايق</button>
-          <button class="choice" data-mode="surprised" type="button"><span class="emoji">😮</span>مصدوم</button>
-          <button class="choice" data-mode="focused" type="button"><span class="emoji">🤨</span>مركّز</button>
-          <button class="choice" data-mode="angry" type="button"><span class="emoji">😠</span>عصبي</button>
-        </div>
+        <p class="control-head">التعبير الظاهر</p>
+        <div class="expression-readout" aria-live="polite"><span class="emoji" id="expressionEmoji">😐</span><span><small>تقدير تلقائي من ملامح الوجه</small><strong id="expressionLabel">بانتظار تشغيل الكاميرا</strong></span></div>
         <div class="divider"></div>
         <div class="toggle-row"><span>إظهار الرسمة</span><button class="switch" id="overlayToggle" type="button" role="switch" aria-checked="true" aria-label="إظهار الرسمة"></button></div>
         <div class="divider"></div>
@@ -92,7 +91,7 @@
         <p class="status" id="status" aria-live="polite">الكاميرا لا تعمل الآن.</p>
       </aside>
     </section>
-    <div class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19 6v5c0 4.6-2.8 8.2-7 10-4.2-1.8-7-5.4-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>الفيديو ما بنرفع ولا بنحفظ. اكتشاف الوجه والرسم بصيروا داخل متصفحك.</span></div>
+    <div class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19 6v5c0 4.6-2.8 8.2-7 10-4.2-1.8-7-5.4-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>الفيديو ما بنرفع ولا بنحفظ. التقدير يعتمد على ملامح ظاهرة فقط وما بيعرف شعورك الداخلي.</span></div>
     <footer>Face Meme Camera · تجربة مرحة تعمل على جهازك</footer>
   </main>
   <script>
@@ -104,18 +103,68 @@
     const startButton = document.querySelector('#startButton');
     const statusText = document.querySelector('#status');
     const toggle = document.querySelector('#overlayToggle');
-    const choices = [...document.querySelectorAll('.choice')];
+    const expressionLabel = document.querySelector('#expressionLabel');
+    const expressionEmoji = document.querySelector('#expressionEmoji');
     let stream = null;
-    let detector = null;
+    let landmarker = null;
     let raf = 0;
-    let mode = 'chill';
+    let mode = 'neutral';
+    let pendingMode = 'neutral';
+    let pendingFrames = 0;
     let showOverlay = true;
     let lastDetection = 0;
 
+    const expressions = {
+      neutral: { label: 'محايد', emoji: '😐', stamp: 'NEUTRAL' },
+      chill: { label: 'رايق / مبتسم', emoji: '😎', stamp: 'RAIQ' },
+      surprised: { label: 'مندهش', emoji: '😮', stamp: 'WOW' },
+      focused: { label: 'مركّز', emoji: '🤨', stamp: 'FOCUSED' },
+      angry: { label: 'عصبي', emoji: '😠', stamp: 'ANGRY' }
+    };
+
     function setStatus(text) { statusText.textContent = text; }
 
-    function drawFace(detection) {
-      const box = detection.boundingBox;
+    function setExpression(nextMode) {
+      if (nextMode === mode) { pendingMode = nextMode; pendingFrames = 0; return; }
+      if (nextMode !== pendingMode) { pendingMode = nextMode; pendingFrames = 1; return; }
+      pendingFrames += 1;
+      if (pendingFrames < 3) return;
+      mode = nextMode;
+      const expression = expressions[mode];
+      expressionLabel.textContent = expression.label;
+      expressionEmoji.textContent = expression.emoji;
+    }
+
+    function classifyExpression(categories = []) {
+      const scores = new Map(categories.map(item => [item.categoryName, item.score]));
+      const get = name => scores.get(name) ?? 0;
+      const both = name => (get(`${name}Left`) + get(`${name}Right`)) / 2;
+      const smile = both('mouthSmile');
+      const frown = both('mouthFrown');
+      const browDown = both('browDown');
+      const eyeSquint = both('eyeSquint');
+      const eyeWide = both('eyeWide');
+      const jawOpen = get('jawOpen');
+      const mouthPress = both('mouthPress');
+
+      if (jawOpen > .42 || (eyeWide > .48 && jawOpen > .2)) return 'surprised';
+      if ((browDown > .38 && frown > .16) || (browDown > .62 && eyeSquint > .28)) return 'angry';
+      if (smile > .38) return 'chill';
+      if (browDown > .34 || eyeSquint > .4 || mouthPress > .42) return 'focused';
+      return 'neutral';
+    }
+
+    function faceBox(landmarks) {
+      const xs = landmarks.map(point => point.x * canvas.width);
+      const ys = landmarks.map(point => point.y * canvas.height);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const padX = (maxX - minX) * .10, padY = (maxY - minY) * .13;
+      const x = Math.max(0, minX - padX), y = Math.max(0, minY - padY);
+      return { originX: x, originY: y, width: Math.min(canvas.width - x, maxX - minX + padX * 2), height: Math.min(canvas.height - y, maxY - minY + padY * 2) };
+    }
+
+    function drawFace(box) {
       const x = box.originX, y = box.originY, w = box.width, h = box.height;
       ctx.save();
       ctx.strokeStyle = '#9dff72';
@@ -157,10 +206,12 @@
         ctx.beginPath(); ctx.moveTo(mouthX - w * .06, mouthY); ctx.lineTo(mouthX + w * .06, mouthY); ctx.stroke();
       } else if (mode === 'angry') {
         ctx.beginPath(); ctx.arc(mouthX, mouthY + h * .06, w * .07, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+      } else if (mode === 'neutral') {
+        ctx.beginPath(); ctx.moveTo(mouthX - w * .05, mouthY); ctx.lineTo(mouthX + w * .05, mouthY); ctx.stroke();
       } else {
         ctx.beginPath(); ctx.arc(mouthX, mouthY - h * .015, w * .065, .1, Math.PI - .1); ctx.stroke();
       }
-      const label = mode === 'chill' ? 'RAIQ' : mode === 'surprised' ? 'WOW' : mode === 'angry' ? 'ANGRY' : 'FOCUSED';
+      const label = expressions[mode].stamp;
       const fontSize = Math.max(13, Math.min(24, w * .075));
       ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
       const labelW = ctx.measureText(label).width;
@@ -179,12 +230,19 @@
           canvas.width = video.videoWidth; canvas.height = video.videoHeight;
         }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        if (detector && now - lastDetection > 65) {
+        if (landmarker && now - lastDetection > 65) {
           lastDetection = now;
           try {
-            const result = detector.detectForVideo(video, now);
-            if (showOverlay) for (const face of result.detections) drawFace(face);
-            setStatus(result.detections.length ? `تم العثور على ${result.detections.length} وجه.` : 'وجّه وجهك للكاميرا حتى يظهر إطار التتبّع.');
+            const result = landmarker.detectForVideo(video, now);
+            const landmarks = result.faceLandmarks?.[0];
+            if (landmarks) {
+              setExpression(classifyExpression(result.faceBlendshapes?.[0]?.categories ?? []));
+              if (showOverlay) drawFace(faceBox(landmarks));
+              setStatus(`التعبير الظاهر تقريباً: ${expressions[mode].label}.`);
+            } else {
+              setExpression('neutral');
+              setStatus('وجّه وجهك للكاميرا حتى يقدر يقرأ ملامحك.');
+            }
           } catch (error) {
             setStatus('تعذر تحليل الصورة. جرّب تحديث الصفحة أو متصفحاً أحدث.');
           }
@@ -205,13 +263,16 @@
         startButton.textContent = 'إيقاف الكاميرا';
         startButton.classList.add('stop');
         startButton.disabled = false;
-        const { FaceDetector, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs');
-        const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm');
-        detector = await FaceDetector.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'GPU' },
-          runningMode: 'VIDEO', minDetectionConfidence: .55, minSuppressionThreshold: .3
+        setStatus('الكاميرا اشتغلت. جاري تجهيز تقدير تعبير الوجه…');
+        const { FaceLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs');
+        landmarker = await FaceLandmarker.createFromOptions({
+          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'GPU' },
+          runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true,
+          minFaceDetectionConfidence: .5, minFacePresenceConfidence: .5, minTrackingConfidence: .5
         });
-        setStatus('الكاميرا تعمل. خلّي وجهك واضحاً وبإضاءة جيدة.');
+        expressionLabel.textContent = expressions.neutral.label;
+        expressionEmoji.textContent = expressions.neutral.emoji;
+        setStatus('التقدير يعمل. خلّي وجهك واضحاً وبإضاءة جيدة.');
         raf = requestAnimationFrame(renderFrame);
       } catch (error) {
         stopCamera();
@@ -224,11 +285,14 @@
     function stopCamera() {
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach(track => track.stop());
-      stream = null; detector?.close(); detector = null;
+      stream = null; landmarker?.close(); landmarker = null;
       video.srcObject = null;
       cameraBox.classList.remove('active');
       placeholder.hidden = false;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      mode = 'neutral'; pendingMode = 'neutral'; pendingFrames = 0;
+      expressionLabel.textContent = 'بانتظار تشغيل الكاميرا';
+      expressionEmoji.textContent = expressions.neutral.emoji;
       startButton.textContent = 'ابدأ الكاميرا';
       startButton.classList.remove('stop');
       startButton.disabled = false;
@@ -241,10 +305,6 @@
       toggle.setAttribute('aria-checked', String(showOverlay));
       if (!showOverlay) ctx.clearRect(0, 0, canvas.width, canvas.height);
     });
-    choices.forEach(button => button.addEventListener('click', () => {
-      mode = button.dataset.mode;
-      choices.forEach(choice => choice.classList.toggle('selected', choice === button));
-    }));
     window.addEventListener('pagehide', stopCamera);
   </script>
 </body>
