@@ -292,6 +292,8 @@
         startButton.classList.add('stop');
         startButton.disabled = false;
         setStatus('الكاميرا اشتغلت. جاري تحميل نموذج AI…');
+        expressionLabel.textContent = 'جاري تحميل نموذج AI…';
+        expressionEmoji.textContent = '🧠';
         await loadEmotionAI();
         if (!stream) return;
         expressionLabel.textContent = expressions.neutral.label;
@@ -302,7 +304,7 @@
         stopCamera();
         if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') setStatus('إذن الكاميرا مرفوض. اسمح للموقع باستخدام الكاميرا من إعدادات المتصفح.');
         else if (error?.name === 'NotFoundError') setStatus('ما لقينا كاميرا متصلة بهذا الجهاز.');
-        else setStatus('ما قدرنا نشغّل الكاميرا أو نحمّل كاشف الوجه. تأكد من الإنترنت وصلاحية الكاميرا ثم جرّب مرة ثانية.');
+        else setStatus('ما قدرنا نشغّل الكاميرا أو نحمّل نموذج AI. تأكد من الإنترنت وصلاحية الكاميرا ثم جرّب مرة ثانية.');
       }
     }
 
