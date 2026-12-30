@@ -95,9 +95,7 @@
     <div class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19 6v5c0 4.6-2.8 8.2-7 10-4.2-1.8-7-5.4-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>الفيديو ما بنرفع ولا بنحفظ. اكتشاف الوجه والرسم بصيروا داخل متصفحك.</span></div>
     <footer>Face Meme Camera · تجربة مرحة تعمل على جهازك</footer>
   </main>
-  <script type="module">
-    import { FaceDetector, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs';
-
+  <script>
     const video = document.querySelector('#video');
     const canvas = document.querySelector('#overlay');
     const ctx = canvas.getContext('2d');
@@ -207,6 +205,7 @@
         startButton.textContent = 'إيقاف الكاميرا';
         startButton.classList.add('stop');
         startButton.disabled = false;
+        const { FaceDetector, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs');
         const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm');
         detector = await FaceDetector.createFromOptions(vision, {
           baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'GPU' },
