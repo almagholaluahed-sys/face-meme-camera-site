@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d0b">
+  <meta name="description" content="كاميرا مرحة تتعقب الوجه وتضيف تعابير كرتونية مباشرة في المتصفح.">
+  <title>كاميرا التعبيرات | Face Meme Camera</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
+  <style>
+    :root { color-scheme: dark; --bg:#090d0b; --panel:#111713; --line:#26322b; --muted:#9aa99e; --green:#a6ff73; --green2:#6ee7a2; --white:#f3f7f3; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:radial-gradient(ellipse at 50% -15%,#1d3325 0,transparent 42%),var(--bg); color:var(--white); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .wrap { width:min(1080px,calc(100% - 32px)); margin:0 auto; padding:32px 0 26px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:28px; gap:16px; }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:750; letter-spacing:-.02em; }
+    .logo { display:grid; place-items:center; width:42px; height:42px; color:#0a120c; background:var(--green); border-radius:13px; box-shadow:0 0 30px #a6ff7330; }
+    .logo svg { width:25px; height:25px; }
+    .badge { border:1px solid #344239; color:#c0d0c4; padding:7px 11px; border-radius:999px; font-size:12px; display:flex; align-items:center; gap:7px; }
+    .dot { width:7px; height:7px; background:var(--green2); border-radius:50%; box-shadow:0 0 10px var(--green2); }
+    .intro { text-align:center; margin:0 auto 23px; }
+    h1 { margin:0; font-size:clamp(28px,5vw,46px); letter-spacing:-.045em; line-height:1.2; }
+    h1 span { color:var(--green); }
+    .intro p { color:var(--muted); margin:12px 0 0; font-size:15px; }
+    .layout { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,.75fr); gap:16px; align-items:stretch; }
+    .stage,.controls { border:1px solid var(--line); background:linear-gradient(145deg,#141b16,#0e1310); border-radius:20px; overflow:hidden; }
+    .stage { min-height:390px; position:relative; display:grid; place-items:center; background-color:#070a08; }
+    .stage::before { content:""; pointer-events:none; position:absolute; inset:0; opacity:.08; background-image:linear-gradient(#a6ff73 1px,transparent 1px),linear-gradient(90deg,#a6ff73 1px,transparent 1px); background-size:34px 34px; mask-image:linear-gradient(transparent,black); }
+    .camera { position:absolute; inset:0; display:none; }
+    .camera.active { display:block; }
+    video,canvas { position:absolute; width:100%; height:100%; inset:0; object-fit:cover; transform:scaleX(-1); }
+    video { filter:saturate(.85) contrast(1.04); }
+    canvas { pointer-events:none; }
+    .placeholder { position:relative; z-index:1; text-align:center; width:min(330px,80%); padding:24px; }
+    .face-icon { width:94px; height:94px; border:1px solid #35473a; background:#142019; color:var(--green); border-radius:28px; margin:0 auto 18px; display:grid; place-items:center; }
+    .face-icon svg { width:55px; height:55px; }
+    .placeholder h2 { font-size:19px; margin:0 0 8px; }
+    .placeholder p { color:var(--muted); font-size:13px; margin:0; line-height:1.7; }
+    .live-pill { position:absolute; z-index:2; top:14px; right:14px; display:none; align-items:center; gap:7px; border:1px solid #ffffff24; background:#080b09b8; backdrop-filter:blur(10px); padding:7px 10px; border-radius:9px; font-size:11px; }
+    .camera.active ~ .live-pill { display:flex; }
+    .controls { padding:22px; display:flex; flex-direction:column; }
+    .control-head { font-size:14px; font-weight:700; margin:0 0 14px; }
+    .choices { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    button { font:inherit; cursor:pointer; }
+    .choice { color:#c6d1c8; background:#151d17; border:1px solid #2a382e; border-radius:12px; padding:12px 6px; font-size:12px; transition:.18s ease; }
+    .choice:hover { border-color:#5c795f; }
+    .choice.selected { background:#1b2a1d; border-color:#8fe56c; color:#d9ffcc; box-shadow:inset 0 0 0 1px #8fe56c35; }
+    .choice .emoji { display:block; font-size:20px; margin-bottom:7px; }
+    .divider { height:1px; background:#273229; margin:19px 0; }
+    .toggle-row { display:flex; align-items:center; justify-content:space-between; gap:10px; color:#c5d0c7; font-size:13px; }
+    .switch { width:42px; height:24px; border:0; border-radius:999px; background:#354039; padding:3px; transition:.2s; }
+    .switch::after { content:""; display:block; width:18px; height:18px; border-radius:50%; background:#aab5ac; transition:.2s; }
+    .switch[aria-checked="true"] { background:#62b94b; }
+    .switch[aria-checked="true"]::after { background:#fff; transform:translateX(-18px); }
+    .start { margin-top:auto; width:100%; min-height:48px; border:0; border-radius:12px; font-weight:750; color:#0a120c; background:linear-gradient(135deg,#b7ff83,#79e9a1); box-shadow:0 8px 24px #8bea6b20; transition:transform .18s,filter .18s; }
+    .start:hover { transform:translateY(-1px); filter:brightness(1.05); }
+    .start.stop { color:#ffe5e5; background:#472224; box-shadow:none; }
+    .status { min-height:36px; margin:12px 0 0; color:#91a096; font-size:12px; line-height:1.55; }
+    .privacy { margin-top:16px; border:1px solid #202b23; background:#0d120e; border-radius:13px; padding:13px 15px; color:#9ca99f; display:flex; gap:10px; align-items:flex-start; font-size:12px; line-height:1.65; }
+    .privacy svg { flex:0 0 17px; color:var(--green2); margin-top:1px; }
+    footer { color:#65746a; text-align:center; font-size:11px; padding-top:18px; }
+    @media (max-width:760px) { .wrap{padding-top:20px}.layout{grid-template-columns:1fr}.stage{min-height:50vw;max-height:470px;min-height:330px}.controls{padding:18px}.start{margin-top:18px}header{margin-bottom:20px} }
+    @media (max-width:420px) { .wrap{width:calc(100% - 22px)}.stage{min-height:290px}.badge{font-size:10px}.brand{font-size:13px}.choices{gap:6px}.choice{font-size:11px} }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5c4.7 0 8.5 3.6 8.5 8s-3.8 8-8.5 8-8.5-3.6-8.5-8 3.8-8 8.5-8Z" stroke="currentColor" stroke-width="1.8"/><path d="M8.4 10h.1m7 0h.1M9 14.1c1.8 1.8 4.2 1.8 6 0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span> كاميرا التعبيرات</div>
+      <div class="badge"><span class="dot"></span> المعالجة على جهازك</div>
+    </header>
+    <section class="intro"><h1>وجهك، <span>بمود جديد.</span></h1><p>شغّل الكاميرا وشوف تعبيرات كرتونية تتبع وجهك مباشرة.</p></section>
+    <section class="layout" aria-label="كاميرا الوجه">
+      <div class="stage" id="stage">
+        <div class="camera" id="camera"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas></div>
+        <div class="placeholder" id="placeholder"><div class="face-icon" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M32 7c14 0 24 10 24 24v4c0 12-10 22-24 22S8 47 8 35v-4C8 17 18 7 32 7Z" stroke="currentColor" stroke-width="2.2"/><path d="M21 27h.1m21 0h.1M23 40c5.5 5 12.5 5 18 0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M6 32H2m60 0h-4M32 3V1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><h2>الكاميرا جاهزة</h2><p>اضغط زر التشغيل واسمح للمتصفح بالوصول إلى الكاميرا.</p></div>
+        <div class="live-pill"><span class="dot"></span> مباشر</div>
+      </div>
+      <aside class="controls">
+        <p class="control-head">اختار التعبير</p>
+        <div class="choices" role="group" aria-label="التعبير">
+          <button class="choice selected" data-mode="chill" type="button"><span class="emoji">😎</span>رايق</button>
+          <button class="choice" data-mode="surprised" type="button"><span class="emoji">😮</span>مصدوم</button>
+          <button class="choice" data-mode="focused" type="button"><span class="emoji">🤨</span>مركّز</button>
+        </div>
+        <div class="divider"></div>
+        <div class="toggle-row"><span>إظهار الرسمة</span><button class="switch" id="overlayToggle" type="button" role="switch" aria-checked="true" aria-label="إظهار الرسمة"></button></div>
+        <div class="divider"></div>
+        <button class="start" id="startButton" type="button">ابدأ الكاميرا</button>
+        <p class="status" id="status" aria-live="polite">الكاميرا لا تعمل الآن.</p>
+      </aside>
+    </section>
+    <div class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19 6v5c0 4.6-2.8 8.2-7 10-4.2-1.8-7-5.4-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>الفيديو ما بنرفع ولا بنحفظ. اكتشاف الوجه والرسم بصيروا داخل متصفحك.</span></div>
+    <footer>Face Meme Camera · تجربة مرحة تعمل على جهازك</footer>
+  </main>
+  <script type="module">
+    import { FaceDetector, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs';
+
+    const video = document.querySelector('#video');
+    const canvas = document.querySelector('#overlay');
+    const ctx = canvas.getContext('2d');
+    const cameraBox = document.querySelector('#camera');
+    const placeholder = document.querySelector('#placeholder');
+    const startButton = document.querySelector('#startButton');
+    const statusText = document.querySelector('#status');
+    const toggle = document.querySelector('#overlayToggle');
+    const choices = [...document.querySelectorAll('.choice')];
+    let stream = null;
+    let detector = null;
+    let raf = 0;
+    let mode = 'chill';
+    let showOverlay = true;
+    let lastDetection = 0;
+
+    function setStatus(text) { statusText.textContent = text; }
+
+    function drawFace(detection) {
+      const box = detection.boundingBox;
+      const x = box.originX, y = box.originY, w = box.width, h = box.height;
+      ctx.save();
+      ctx.strokeStyle = '#9dff72';
+      ctx.lineWidth = Math.max(2, w * .009);
+      ctx.shadowColor = '#9dff72';
+      ctx.shadowBlur = Math.max(4, w * .025);
+      ctx.strokeRect(x, y, w, h);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(239,255,238,.94)';
+      ctx.lineWidth = Math.max(2, w * .008);
+      ctx.beginPath();
+      ctx.ellipse(x + w * .5, y + h * .5, w * .39, h * .4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const eyeY = y + h * .4;
+      for (const eyeX of [x + w * .32, x + w * .68]) {
+        ctx.fillStyle = '#18221a';
+        if (mode === 'focused') {
+          ctx.lineWidth = Math.max(3, w * .018);
+          ctx.strokeStyle = '#18221a';
+          ctx.beginPath(); ctx.moveTo(eyeX - w * .055, eyeY); ctx.lineTo(eyeX + w * .055, eyeY); ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.arc(eyeX, eyeY, Math.max(3, w * (mode === 'surprised' ? .033 : .025)), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const mouthX = x + w * .5, mouthY = y + h * .69;
+      ctx.strokeStyle = '#18221a'; ctx.fillStyle = '#18221a'; ctx.lineWidth = Math.max(2, w * .012);
+      if (mode === 'surprised') {
+        ctx.beginPath(); ctx.ellipse(mouthX, mouthY, w * .06, h * .075, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (mode === 'focused') {
+        ctx.beginPath(); ctx.moveTo(mouthX - w * .06, mouthY); ctx.lineTo(mouthX + w * .06, mouthY); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(mouthX, mouthY - h * .015, w * .065, .1, Math.PI - .1); ctx.stroke();
+      }
+      const label = mode === 'chill' ? 'RAIQ' : mode === 'surprised' ? 'WOW' : 'FOCUSED';
+      const fontSize = Math.max(13, Math.min(24, w * .075));
+      ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+      const labelW = ctx.measureText(label).width;
+      const labelX = Math.max(8, Math.min(canvas.width - labelW - 14, x + w / 2 - labelW / 2));
+      const labelY = Math.min(canvas.height - 8, y + h + fontSize + 9);
+      ctx.fillStyle = 'rgba(20,54,25,.91)';
+      ctx.fillRect(labelX - 7, labelY - fontSize - 7, labelW + 14, fontSize + 13);
+      ctx.fillStyle = '#efffea'; ctx.fillText(label, labelX, labelY);
+      ctx.restore();
+    }
+
+    function renderFrame(now) {
+      if (!stream) return;
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (detector && now - lastDetection > 65) {
+          lastDetection = now;
+          try {
+            const result = detector.detectForVideo(video, now);
+            if (showOverlay) for (const face of result.detections) drawFace(face);
+            setStatus(result.detections.length ? `تم العثور على ${result.detections.length} وجه.` : 'وجّه وجهك للكاميرا حتى يظهر إطار التتبّع.');
+          } catch (error) {
+            setStatus('تعذر تحليل الصورة. جرّب تحديث الصفحة أو متصفحاً أحدث.');
+          }
+        }
+      }
+      raf = requestAnimationFrame(renderFrame);
+    }
+
+    async function startCamera() {
+      startButton.disabled = true;
+      setStatus('جاري تشغيل الكاميرا وتجهيز كاشف الوجه…');
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        cameraBox.classList.add('active');
+        placeholder.hidden = true;
+        startButton.textContent = 'إيقاف الكاميرا';
+        startButton.classList.add('stop');
+        startButton.disabled = false;
+        const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm');
+        detector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'GPU' },
+          runningMode: 'VIDEO', minDetectionConfidence: .55, minSuppressionThreshold: .3
+        });
+        setStatus('الكاميرا تعمل. خلّي وجهك واضحاً وبإضاءة جيدة.');
+        raf = requestAnimationFrame(renderFrame);
+      } catch (error) {
+        stopCamera();
+        if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') setStatus('إذن الكاميرا مرفوض. اسمح للموقع باستخدام الكاميرا من إعدادات المتصفح.');
+        else if (error?.name === 'NotFoundError') setStatus('ما لقينا كاميرا متصلة بهذا الجهاز.');
+        else setStatus('ما قدرنا نشغّل الكاميرا أو نحمّل كاشف الوجه. تأكد من الإنترنت وصلاحية الكاميرا ثم جرّب مرة ثانية.');
+      }
+    }
+
+    function stopCamera() {
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach(track => track.stop());
+      stream = null; detector?.close(); detector = null;
+      video.srcObject = null;
+      cameraBox.classList.remove('active');
+      placeholder.hidden = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      startButton.textContent = 'ابدأ الكاميرا';
+      startButton.classList.remove('stop');
+      startButton.disabled = false;
+      setStatus('الكاميرا لا تعمل الآن.');
+    }
+
+    startButton.addEventListener('click', () => stream ? stopCamera() : startCamera());
+    toggle.addEventListener('click', () => {
+      showOverlay = !showOverlay;
+      toggle.setAttribute('aria-checked', String(showOverlay));
+      if (!showOverlay) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    });
+    choices.forEach(button => button.addEventListener('click', () => {
+      mode = button.dataset.mode;
+      choices.forEach(choice => choice.classList.toggle('selected', choice === button));
+    }));
+    window.addEventListener('pagehide', stopCamera);
+  </script>
+</body>
+</html>
